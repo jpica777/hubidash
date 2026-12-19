@@ -52,7 +52,7 @@ The server checks its configuration at startup. If anything is missing it exits 
 Open the **Automations** tab and press **+**. Each automation has three parts:
 
 - **When:** a device attribute changes to a value (e.g. *Basement Leak → water: wet*), a cron schedule (presets for hourly, daily or weekdays, or a custom expression), or a time of day on chosen weekdays.
-- **Only if** (optional, all must be true): a device attribute is, is not, is above, or is below a value; the time is after or before HH:MM; or it is dark or light outside (needs `LATITUDE`/`LONGITUDE`).
+- **Only if** (optional, all must be true): a device attribute is, is not, is above, or is below a value, optionally **for N minutes** in a row; the time is after or before HH:MM; or it is dark or light outside (needs `LATITUDE`/`LONGITUDE`).
 - **Then:** an ordered list of device commands and waits. Reorder them by dragging, or with the arrows on mobile.
 
 Behaviour to know about:
@@ -62,6 +62,17 @@ Behaviour to know about:
 - **Background polling:** while at least one device-triggered automation is enabled, the server keeps polling the hub even with no browser open (every 8 s in cloud mode, 5 s in local).
 - **Test:** runs the actions immediately and skips conditions. This works in the editor before you save, too.
 - **Run log:** the last 100 runs are kept in memory and shown on each card. Live toasts appear in any open dashboard.
+
+### Recipe: Corsi-Rosenthal box on air quality
+
+This replaces the standalone `Air_Purifier` app. Assume a PM2.5 sensor exposing `pm25` and a Zooz plug, both added to Maker API.
+
+| Automation | When | Only if | Then |
+|---|---|---|---|
+| CR box on | Schedule `* * * * *` | sensor `pm25` is above `35`; plug `switch` is not `on` | Turn on plug |
+| CR box off | Schedule `* * * * *` | sensor `pm25` is below `12` **for 10 min**; plug `switch` is not `off` | Turn off plug |
+
+Between 12 and 35 neither rule fires, so the plug holds its state. Sustained-condition timers live in memory and restart after a server restart or an edit to the automation. The Levoit Vital 100S is not on Maker API by default. To see and control it here, install a community VeSync/Levoit driver on the hub that supports the Vital 100S (Hubitat Package Manager lists several), then add the purifier to Maker API.
 
 **Persistence:** automations are saved to `data/automations.json` using atomic writes.
 - **docker compose:** it mounts the `hubidash-data` volume at `/app/data`.

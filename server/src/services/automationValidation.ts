@@ -107,12 +107,19 @@ function validateCondition(raw: unknown, index: number, sunAvailable: boolean): 
     if ((operator === 'greater_than' || operator === 'less_than') && !isNumeric(value)) {
       fail(`${label}: "greater than" / "less than" need a number`);
     }
+    let forMinutes: number | undefined;
+    if (c.forMinutes !== undefined && c.forMinutes !== null && c.forMinutes !== '' && c.forMinutes !== 0) {
+      const n = Number(c.forMinutes);
+      if (!Number.isInteger(n) || n < 1 || n > 1440) fail(`${label}: "for" must be a whole number of minutes from 1 to 1440`);
+      forMinutes = n;
+    }
     return {
       type: 'device',
       deviceId: requireDeviceId(c.deviceId, label),
       attribute: requireAttribute(c.attribute, label),
       operator,
       value,
+      ...(forMinutes ? { forMinutes } : {}),
     };
   }
   if (type === 'time') {

@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import type { DeviceKind } from '../types/devices';
 
 const PATHS: Record<DeviceKind, JSX.Element> = {

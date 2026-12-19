@@ -536,6 +536,25 @@ export function AutomationEditor({ automation, devices, meta, onClose, onSave, o
                           numericOnly={c.operator === 'greater_than' || c.operator === 'less_than'}
                           onChange={(v) => setCondition(i, { value: v })}
                         />
+                        <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                          for
+                          <input
+                            type="number"
+                            min={0}
+                            max={1440}
+                            inputMode="numeric"
+                            value={c.forMinutes ?? ''}
+                            placeholder="0"
+                            onChange={(e) => {
+                              const n = e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value)));
+                              setCondition(i, { forMinutes: n || undefined });
+                            }}
+                            className="field w-16"
+                            aria-label="Must hold for minutes"
+                            title="Only counts once the condition has been true for this many minutes in a row (0 = immediately)"
+                          />
+                          min
+                        </label>
                       </>
                     )}
 

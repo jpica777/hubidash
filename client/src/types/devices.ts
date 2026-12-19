@@ -114,6 +114,8 @@ export interface AutomationCondition {
   attribute?: string;
   operator: ConditionOperator;
   value: string;
+  /** Device conditions only: must have held continuously for this many minutes (1–1440). */
+  forMinutes?: number;
 }
 
 export interface AutomationAction {

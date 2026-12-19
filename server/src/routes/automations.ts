@@ -11,7 +11,8 @@ export function createAutomationsRouter(engine: AutomationEngine): Router {
   router.use(requireAuth);
 
   const handle =
-    (fn: (req: Request, res: Response) => Promise<unknown> | unknown) => async (req: Request, res: Response) => {
+    (fn: (req: Request<{ id: string }>, res: Response) => Promise<unknown> | unknown) =>
+    async (req: Request<{ id: string }>, res: Response) => {
       try {
         const result = await fn(req, res);
         if (!res.headersSent) res.json(result);

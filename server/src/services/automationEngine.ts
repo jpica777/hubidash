@@ -90,6 +90,8 @@ export class AutomationEngine extends EventEmitter<EngineEvents> {
   private automations = new Map<string, Automation>();
   private readonly jobs = new Map<string, ScheduledTask>();
   private readonly lastRun = new Map<string, number>();
+  /** "<automationId>:<conditionIndex>" -> when a sustained (forMinutes) device condition first became true. */
+  private readonly heldSince = new Map<string, number>();
   private readonly running = new Set<string>();
   private readonly logs: AutomationLog[] = [];
   private mutationChain: Promise<unknown> = Promise.resolve();
@@ -250,6 +252,7 @@ export class AutomationEngine extends EventEmitter<EngineEvents> {
       if (!next.has(id)) throw new AutomationNotFoundError(id);
       next.set(id, updated);
     });
+    this.clearHeld(id);
     console.log(`[automations] updated "${updated.name}" (${id})`);
     return updated;
   }
@@ -260,6 +263,7 @@ export class AutomationEngine extends EventEmitter<EngineEvents> {
       next.delete(id);
     });
     this.lastRun.delete(id);
+    this.clearHeld(id);
     console.log(`[automations] deleted "${existing.name}" (${id})`);
   }
 
@@ -355,38 +359,59 @@ export class AutomationEngine extends EventEmitter<EngineEvents> {
 
   /* -------------------------------- execution -------------------------------- */
 
-  private async conditionsMet(conditions: AutomationCondition[]): Promise<boolean> {
+  private clearHeld(automationId: string): void {
+    for (const key of this.heldSince.keys()) if (key.startsWith(`${automationId}:`)) this.heldSince.delete(key);
+  }
+
+  /** Compares one device condition against the cached attribute value. */
+  private deviceConditionTrue(c: AutomationCondition): boolean {
+    const device = this.deps.cache.get(c.deviceId ?? '');
+    const actual = device?.attributes[c.attribute ?? ''];
+    if (actual === undefined || actual === null) return false;
+    if (c.operator === 'equals') return valuesMatch(actual, c.value);
+    if (c.operator === 'not_equals') return !valuesMatch(actual, c.value);
+    if (c.operator === 'greater_than' || c.operator === 'less_than') {
+      const a = Number(actual);
+      const e = Number(c.value);
+      if (!Number.isFinite(a) || !Number.isFinite(e)) return false;
+      return c.operator === 'greater_than' ? a > e : a < e;
+    }
+    return true;
+  }
+
+  /**
+   * All conditions are evaluated (no short-circuit) so sustained-condition timers
+   * keep tracking even while another condition is false.
+   */
+  private async conditionsMet(conditions: AutomationCondition[], automationId: string): Promise<boolean> {
     if (conditions.some((c) => (c.type ?? 'device') === 'device')) {
       await this.deps.cache.getSnapshot(); // refresh if the cache is older than one poll
     }
     const now = new Date();
-    for (const c of conditions) {
+    let allMet = true;
+    for (const [index, c] of conditions.entries()) {
       const type = c.type ?? 'device';
       if (type === 'time') {
         const [h, m] = c.value.split(':').map(Number);
         const current = minutesInZone(now, this.deps.timezone);
         const target = h * 60 + m;
-        if (c.operator === 'after' ? current < target : current >= target) return false;
+        if (c.operator === 'after' ? current < target : current >= target) allMet = false;
       } else if (type === 'sun') {
         const loc = this.deps.location;
-        if (!loc) return false;
-        const dark = isDark(now, loc.latitude, loc.longitude);
-        if ((c.value === 'dark') !== dark) return false;
+        if (!loc || (c.value === 'dark') !== isDark(now, loc.latitude, loc.longitude)) allMet = false;
       } else {
-        const device = this.deps.cache.get(c.deviceId ?? '');
-        const actual = device?.attributes[c.attribute ?? ''];
-        if (actual === undefined || actual === null) return false;
-        if (c.operator === 'equals' && !valuesMatch(actual, c.value)) return false;
-        if (c.operator === 'not_equals' && valuesMatch(actual, c.value)) return false;
-        if (c.operator === 'greater_than' || c.operator === 'less_than') {
-          const a = Number(actual);
-          const e = Number(c.value);
-          if (!Number.isFinite(a) || !Number.isFinite(e)) return false;
-          if (c.operator === 'greater_than' ? !(a > e) : !(a < e)) return false;
+        const key = `${automationId}:${index}`;
+        if (!this.deviceConditionTrue(c)) {
+          this.heldSince.delete(key);
+          allMet = false;
+        } else if (c.forMinutes) {
+          const since = this.heldSince.get(key) ?? now.getTime();
+          this.heldSince.set(key, since);
+          if (now.getTime() - since < c.forMinutes * 60_000) allMet = false;
         }
       }
     }
-    return true;
+    return allMet;
   }
 
   private describeAction(action: AutomationAction): string {
@@ -445,7 +470,7 @@ export class AutomationEngine extends EventEmitter<EngineEvents> {
         console.log(`[automations] "${automation.name}" debounced (${reason})`);
         return null;
       }
-      if (automation.conditions?.length && !(await this.conditionsMet(automation.conditions))) {
+      if (automation.conditions?.length && !(await this.conditionsMet(automation.conditions, id))) {
         console.log(`[automations] "${automation.name}" triggered (${reason}) but conditions not met`);
         return null;
       }
